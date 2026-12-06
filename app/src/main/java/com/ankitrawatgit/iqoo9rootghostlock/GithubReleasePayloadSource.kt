@@ -335,7 +335,11 @@ class GithubReleasePayloadSource(private val context: Context) {
             "https://github.com/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/expanded_assets"
         private const val MAX_RELEASE_RESPONSE_BYTES = 128 * 1024
         private const val MAX_ASSETS_PAGE_RESPONSE_BYTES = 256 * 1024
-        private val ASSET_HREF_REGEX = Regex("href=\"(/[^\"\\s]+/releases/download/[^"]+)\"")
+        private val ASSET_HREF_REGEX = Regex(
+            """
+            href="(/[^"\s]+/releases/download/[^"]+)"
+            """.trimIndent().trim(),
+        )
         private val SHA256_REGEX = Regex("sha256:([0-9a-f]{64})")
         private const val KMI = "android13-5.15"
         private const val KERNELSU_MANAGER_PACKAGE = "me.weishu.kernelsu"
