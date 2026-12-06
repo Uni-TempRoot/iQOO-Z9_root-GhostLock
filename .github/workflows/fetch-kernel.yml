@@ -14,8 +14,13 @@ jobs:
     steps:
       - name: Download firmware
         run: |
-          curl -fL --retry 3 -o fw.zip \
-            "https://sysupdxdl.vivo.com.cn/upgrade/oem/files/20261118220213ffdeb8ab4f3b19c2d2320b739a64af63.zip"
+          for i in 1 2 3 4 5; do
+            wget -c --timeout=60 --tries=2 --waitretry=5 \
+              "https://sysupdxdl.vivo.com.cn/upgrade/oem/files/20261118220213ffdeb8ab4f3b19c2d2320b739a64af63.zip" \
+              -O fw.zip && break
+            echo "attempt $i failed; retrying"
+            sleep 15
+          done
           ls -la fw.zip
 
       - name: Unpack
