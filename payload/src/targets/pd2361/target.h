@@ -109,7 +109,11 @@
 #define LEGACY_RT_MUTEX_WAITER 0
 #define COMPACT_RT_MUTEX_WAITER 1
 #define SLIDE_RB_PARENT_TYPE_RESTORE 1ULL
-#define SLIDE_TRACEFS_EVENT_ID 108
+// sched_blocked_reason event id, as reported at runtime by
+// /sys/kernel/tracing/events/sched/sched_blocked_reason/id on the
+// 5.15.197-g00fefc828120-dirty PD2361 kernel (the MTK iqoo-z9-5g
+// kernel reports 108; the event enumeration differs on SM7550).
+#define SLIDE_TRACEFS_EVENT_ID 110
 // wait_for_vfork_done: return address after `bl wait_for_common` (0x14f80c).
 // The worker anchor duplicates the vfork one on purpose: WORKER must be a
 // non-#ifdef anchor, and the vfork return address is an unconditional hit

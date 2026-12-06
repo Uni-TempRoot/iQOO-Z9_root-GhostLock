@@ -12,6 +12,7 @@
     <string name="action_retry">Try again</string>
     <string name="action_done">Done</string>
     <string name="action_back">Back</string>
+    <string name="action_copy_log">Copy log</string>
     <string name="action_delete">Delete</string>
     <string name="install_ksu_running">KernelSU module is running</string>
     <string name="kernelsu_manager_required">Required KernelSU Manager</string>
