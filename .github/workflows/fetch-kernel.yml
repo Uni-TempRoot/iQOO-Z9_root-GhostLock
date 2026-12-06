@@ -14,12 +14,27 @@ jobs:
     steps:
       - name: Download boot images
         run: |
-          for u in \
-            "https://tmpfiles.org/dl/w3AYzQILlShE/bootvendor_boot.zip" \
-            "https://tmpfiles.org/w3AYzQILlShE/bootvendor_boot.zip"; do
-            echo "trying $u"
-            curl -fL --retry 2 --connect-timeout 20 -o imgs.zip "$u" && break
-          done
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+          dl() {
+            curl -fsSL --retry 2 --connect-timeout 20 -A "$UA" -e "https://tmpfiles.org/" \
+              -o imgs.zip "$1"
+          }
+          dl "https://tmpfiles.org/dl/w3AYzQILlShE/bootvendor_boot.zip" || true
+          if file imgs.zip | grep -qi html; then
+            echo "--- interstitial page: ---"
+            cat imgs.zip
+            echo "--- end ---"
+            href=$(grep -oE 'href="[^"]+"' imgs.zip | sed 's/href="//;s/"//' \
+                     | grep -viE 'css|js|fonts|tmpfiles.org/$|#' | head -5)
+            echo "hrefs found: $href"
+            for h in $href; do
+              case "$h" in
+                /*) h="https://tmpfiles.org$h" ;;
+              esac
+              dl "$h" || true
+              file imgs.zip | grep -qi html || break
+            done
+          fi
           file imgs.zip
           ls -la imgs.zip
 
