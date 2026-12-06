@@ -61,6 +61,55 @@ jobs:
             echo "repo=${GITHUB_REPOSITORY#$GITHUB_REPOSITORY_OWNER/}"
           } >> "$GITHUB_ENV"
 
+      # Release signing material. When the STORE_FILE secret is configured it
+      # wins; otherwise a keystore is generated once and persisted in the
+      # repo-scoped Actions cache so later releases keep the same signature.
+      - name: Restore CI keystore
+        if: env.RELEASE == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .ci-keystore
+          key: release-keystore-v1
+
+      - name: Prepare release keystore
+        if: env.RELEASE == 'true'
+        env:
+          STORE_FILE_SECRET: ${{ secrets.STORE_FILE }}
+          STORE_PASSWORD_SECRET: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$STORE_FILE_SECRET" ]; then
+            echo "using signing secrets"
+            {
+              echo "STORE_FILE=$STORE_FILE_SECRET"
+              echo "STORE_PASSWORD=$STORE_PASSWORD_SECRET"
+              echo "KEY_ALIAS=$KEY_ALIAS_SECRET"
+              echo "KEY_PASSWORD=$KEY_PASSWORD_SECRET"
+            } >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p .ci-keystore
+          if [ -f .ci-keystore/release.jks ]; then
+            echo "restoring CI keystore from cache"
+          else
+            echo "generating a new CI keystore"
+            store_pw=$(openssl rand -hex 24)
+            key_pw=$(openssl rand -hex 24)
+            keytool -genkeypair -v -keystore .ci-keystore/release.jks \
+              -alias ghostlock -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$store_pw" -keypass "$key_pw" \
+              -dname "CN=GhostLock, OU=Uni-TempRoot, O=ahksoft, C=IN"
+            printf '%s' "$store_pw" > .ci-keystore/store-password.txt
+            printf '%s' "$key_pw" > .ci-keystore/key-password.txt
+          fi
+          {
+            echo "STORE_FILE=$(base64 -w0 .ci-keystore/release.jks)"
+            echo "STORE_PASSWORD=$(cat .ci-keystore/store-password.txt)"
+            echo "KEY_ALIAS=ghostlock"
+            echo "KEY_PASSWORD=$(cat .ci-keystore/key-password.txt)"
+          } >> "$GITHUB_ENV"
+
       # Fail before a 3-minute build rather than after it.
       - name: Release preflight
         if: env.RELEASE == 'true'
