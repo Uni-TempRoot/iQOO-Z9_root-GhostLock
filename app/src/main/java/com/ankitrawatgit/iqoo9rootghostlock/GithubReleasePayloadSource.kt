@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import org.json.JSONObject
 
 /** Downloads the exact supported-device payload pair from the latest GitHub release. */
@@ -75,6 +76,22 @@ class GithubReleasePayloadSource(private val context: Context) {
     }
 
     private fun loadLatestRelease(profileId: String): GithubRelease {
+        val latest = try {
+            loadLatestFromApi()
+        } catch (error: GitHubHttpError) {
+            // api.github.com allows only 60 unauthenticated requests per IP per
+            // hour and carrier NAT shares that budget across many devices. The
+            // release web pages have no such cap; scrape them as a fallback.
+            if (error.code == 403 || error.code == 429) loadLatestFromHtml() else throw error
+        }
+        return GithubRelease(
+            tag = latest.tag,
+            exploit = latest.resolveAsset(exploitSuffix(profileId)),
+            kernelSu = latest.resolveAsset(ksudSuffix(profileId)),
+        )
+    }
+
+    private fun loadLatestFromApi(): LatestRelease {
         val json = JSONObject(downloadBytes(RELEASE_API_URL, MAX_RELEASE_RESPONSE_BYTES).toString(Charsets.UTF_8))
         val tag = json.optString("tag_name").trim()
         require(tag.isNotEmpty()) {
@@ -82,35 +99,73 @@ class GithubReleasePayloadSource(private val context: Context) {
         }
         val assets = json.optJSONArray("assets")
             ?: error(context.getString(R.string.repo_release_invalid))
-        val assetList = buildList {
+        val list = buildList {
             for (index in 0 until assets.length()) {
-                add(assets.getJSONObject(index))
+                val asset = assets.getJSONObject(index)
+                val name = asset.optString("name")
+                val size = asset.optLong("size", -1L)
+                if (name.isNotBlank() && size > 0L) {
+                    add(ReleaseAsset(name = name, size = size, sha256 = null))
+                }
             }
         }
-        return GithubRelease(
-            tag = tag,
-            exploit = assetList.singleAsset(exploitSuffix(profileId), tag),
-            kernelSu = assetList.singleAsset(ksudSuffix(profileId), tag),
-        )
+        return LatestRelease(tag = tag, assets = list)
     }
 
-    private fun List<JSONObject>.singleAsset(suffix: String, tag: String): RemoteArtifact {
-        val matches = filter { it.optString("name").endsWith(suffix) }
+    private fun loadLatestFromHtml(): LatestRelease {
+        val tag = fetchLatestReleaseTag()
+        val html = downloadBytes(
+            "$RELEASE_ASSETS_PAGE_BASE/$tag",
+            MAX_ASSETS_PAGE_RESPONSE_BYTES,
+        ).toString(Charsets.UTF_8)
+        val hrefs = ASSET_HREF_REGEX.findAll(html).toList()
+        val list = hrefs.mapIndexedNotNull { index, match ->
+            val name = match.groupValues[1].substringAfterLast('/')
+            if (name.isBlank()) return@mapIndexedNotNull null
+            val blockEnd = hrefs.getOrNull(index + 1)?.range?.first ?: html.length
+            val block = html.substring(
+                minOf(match.range.last + 1, html.length),
+                minOf(blockEnd, html.length),
+            )
+            ReleaseAsset(
+                name = name,
+                size = -1L,
+                sha256 = SHA256_REGEX.find(block)?.groupValues?.get(1),
+            )
+        }
+        require(list.isNotEmpty()) {
+            context.getString(R.string.repo_release_invalid)
+        }
+        return LatestRelease(tag = tag, assets = list)
+    }
+
+    private fun fetchLatestReleaseTag(): String {
+        val connection = open(RELEASE_LATEST_URL, followRedirects = false)
+        return try {
+            val code = connection.responseCode
+            require(code in 301..308) { "HTTP $code" }
+            val location = connection.getHeaderField("Location").orEmpty()
+            val tag = location.substringAfterLast("/tag/", "").substringBefore('?').trim()
+            require(tag.isNotEmpty()) {
+                context.getString(R.string.repo_release_invalid)
+            }
+            tag
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun LatestRelease.resolveAsset(suffix: String): RemoteArtifact {
+        val matches = assets.filter { it.name.endsWith(suffix) }
         require(matches.size == 1) {
             context.getString(R.string.repo_feed_missing, suffix)
         }
         val asset = matches.single()
-        val name = asset.optString("name")
-        val size = asset.optLong("size", -1L)
-        val url = asset.optString("browser_download_url")
-        require(
-            name.isNotBlank() &&
-                size > 0L &&
-                url == "$RELEASE_DOWNLOAD_BASE/$tag/$name",
-        ) {
-            context.getString(R.string.repo_release_invalid)
-        }
-        return RemoteArtifact(url = url, size = size)
+        return RemoteArtifact(
+            url = "$RELEASE_DOWNLOAD_BASE/$tag/${asset.name}",
+            size = asset.size,
+            sha256 = asset.sha256,
+        )
     }
 
     private fun downloadArtifact(
@@ -124,7 +179,13 @@ class GithubReleasePayloadSource(private val context: Context) {
         try {
             val connection = open(artifact.url)
             try {
-                require(connection.contentLengthLong == -1L || connection.contentLengthLong == artifact.size) {
+                val code = connection.responseCode
+                if (code != HttpURLConnection.HTTP_OK) throw GitHubHttpError(code)
+                require(
+                    connection.contentLengthLong == -1L ||
+                        artifact.size <= 0L ||
+                        connection.contentLengthLong == artifact.size,
+                ) {
                     context.getString(R.string.repo_size_mismatch, label)
                 }
                 var total = 0L
@@ -135,19 +196,26 @@ class GithubReleasePayloadSource(private val context: Context) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= artifact.size) {
-                                context.getString(R.string.repo_size_exceeded, label)
+                            if (artifact.size > 0L) {
+                                require(total <= artifact.size) {
+                                    context.getString(R.string.repo_size_exceeded, label)
+                                }
                             }
                             output.write(buffer, 0, count)
                         }
                         output.fd.sync()
                     }
                 }
-                require(total == artifact.size) {
+                require(if (artifact.size > 0L) total == artifact.size else total > 0L) {
                     context.getString(R.string.repo_incomplete, label)
                 }
             } finally {
                 connection.disconnect()
+            }
+            artifact.sha256?.let { expected ->
+                require(sha256Matches(temporary, expected)) {
+                    context.getString(R.string.repo_digest_mismatch, label)
+                }
             }
             if (destination.exists()) {
                 require(destination.delete()) {
@@ -168,6 +236,8 @@ class GithubReleasePayloadSource(private val context: Context) {
     private fun downloadBytes(url: String, maximum: Int): ByteArray {
         val connection = open(url)
         return try {
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) throw GitHubHttpError(code)
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -186,23 +256,50 @@ class GithubReleasePayloadSource(private val context: Context) {
         }
     }
 
-    private fun open(url: String): HttpURLConnection =
+    private fun open(url: String, followRedirects: Boolean = true): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 60_000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = followRedirects
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "iQOOZ9GhostLock/${BuildConfig.VERSION_NAME}")
             connect()
-            require(responseCode == HttpURLConnection.HTTP_OK) { "HTTP $responseCode" }
         }
+
+    private fun sha256Matches(file: File, expected: String): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest()
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+        return actual == expected.lowercase()
+    }
 
     private data class GithubRelease(
         val tag: String,
         val exploit: RemoteArtifact,
         val kernelSu: RemoteArtifact,
     )
+
+    private data class LatestRelease(
+        val tag: String,
+        val assets: List<ReleaseAsset>,
+    )
+
+    private data class ReleaseAsset(
+        val name: String,
+        val size: Long,
+        val sha256: String?,
+    )
+
+    private class GitHubHttpError(val code: Int) : RuntimeException("HTTP $code")
 
     private data class DeviceProfile(
         val id: String,
@@ -232,7 +329,14 @@ class GithubReleasePayloadSource(private val context: Context) {
             "https://api.github.com/repos/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/latest"
         private const val RELEASE_DOWNLOAD_BASE =
             "https://github.com/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/download"
+        private const val RELEASE_LATEST_URL =
+            "https://github.com/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/latest"
+        private const val RELEASE_ASSETS_PAGE_BASE =
+            "https://github.com/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/expanded_assets"
         private const val MAX_RELEASE_RESPONSE_BYTES = 128 * 1024
+        private const val MAX_ASSETS_PAGE_RESPONSE_BYTES = 256 * 1024
+        private val ASSET_HREF_REGEX = Regex("href=\"(/[^\"\\s]+/releases/download/[^"]+)\"")
+        private val SHA256_REGEX = Regex("sha256:([0-9a-f]{64})")
         private const val KMI = "android13-5.15"
         private const val KERNELSU_MANAGER_PACKAGE = "me.weishu.kernelsu"
         private const val KERNELSU_VERSION_CODE = 32601
