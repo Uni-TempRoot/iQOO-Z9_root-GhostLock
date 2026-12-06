@@ -28,9 +28,10 @@ jobs:
         run: |
           cd fw
           if find . -name 'payload.bin' | grep -q .; then
-            curl -sL -o pdg https://github.com/ssut/payload-dumper-go/releases/latest/download/payload-dumper-go_linux_amd64
-            chmod +x pdg
-            ./pdg -partitions boot "$(find . -name 'payload.bin' | head -1)"
+            curl -sL -o pdg.tar.gz https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_2.1.0_linux_amd64.tar.gz
+            tar -xzf pdg.tar.gz
+            chmod +x payload-dumper-go
+            ./payload-dumper-go -partitions boot "$(find . -name 'payload.bin' | head -1)"
           fi
           find . -iname 'boot*.img' -o -iname 'kernel' | head -10
 
