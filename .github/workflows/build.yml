@@ -140,20 +140,24 @@ jobs:
           if [ "${{ env.RELEASE }}" = "true" ]; then
             # Release assets publish the standalone helpers; the APK downloads
             # the app payload and matching ksud daemon during installation.
-            make -C payload ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk" all
+            # Every supported device variant gets its own suffixed asset set;
+            # the APK resolves its profile by model (see GithubReleasePayloadSource).
             printf '%s' "$STORE_FILE" | base64 -d > app/release.jks
             ./gradlew assembleRelease --no-daemon
             mkdir -p release-assets
             cp -f app/build/outputs/apk/release/app-release.apk \
               "release-assets/${{ env.repo }}-${{ env.version }}.apk"
-            cp -f payload/build/cve-2026-43499-app.so \
-              "release-assets/${{ env.repo }}-${{ env.version }}-app.so"
-            cp -f payload/build/cve-2026-43499-root \
-              "release-assets/${{ env.repo }}-${{ env.version }}-root"
-            cp -f payload/build/cve-2026-43499 \
-              "release-assets/${{ env.repo }}-${{ env.version }}-preload"
-            cp -f payload/artifacts/ksud-iqoo-z9-5g \
-              "release-assets/${{ env.repo }}-${{ env.version }}-ksud"
+            for variant in iqoo-z9-5g pd2361; do
+              make -C payload ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk" TARGET_VARIANT="$variant" all
+              cp -f "payload/build/$variant/cve-2026-43499-app.so" \
+                "release-assets/${{ env.repo }}-${{ env.version }}-$variant-app.so"
+              cp -f "payload/build/$variant/cve-2026-43499-root" \
+                "release-assets/${{ env.repo }}-${{ env.version }}-$variant-root"
+              cp -f "payload/build/$variant/cve-2026-43499" \
+                "release-assets/${{ env.repo }}-${{ env.version }}-$variant-preload"
+              cp -f payload/artifacts/ksud-iqoo-z9-5g \
+                "release-assets/${{ env.repo }}-${{ env.version }}-$variant-ksud"
+            done
           else
             make -C payload ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk" payload
             ./gradlew assembleDebug --no-daemon

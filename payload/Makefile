@@ -20,10 +20,20 @@ endif
 NDK_BIN := $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/$(HOST_TAG)/bin
 CC := $(NDK_BIN)/aarch64-linux-android$(API)-clang
 
-SRC_DIR := $(CURDIR)/src
-BUILD_DIR := $(CURDIR)/build
-ARTIFACTS_DIR := $(CURDIR)/artifacts
+# Per-device build: TARGET_VARIANT selects the target profile header and the
+# build directory, so both variants can be produced from the same tree.
+TARGET_VARIANT ?= iqoo-z9-5g
+ifeq ($(TARGET_VARIANT),pd2361)
+TARGET_HEADER := targets/pd2361/target.h
+else ifeq ($(TARGET_VARIANT),iqoo-z9-5g)
 TARGET_HEADER := targets/iqoo-z9-5g/target.h
+else
+$(error Unknown TARGET_VARIANT '$(TARGET_VARIANT)'; expected iqoo-z9-5g or pd2361)
+endif
+
+SRC_DIR := $(CURDIR)/src
+BUILD_DIR := $(CURDIR)/build/$(TARGET_VARIANT)
+ARTIFACTS_DIR := $(CURDIR)/artifacts
 
 COMMON_CFLAGS := -O2 -g0 -Wall -Wextra \
   -Wno-unused-parameter -Wno-sign-compare \

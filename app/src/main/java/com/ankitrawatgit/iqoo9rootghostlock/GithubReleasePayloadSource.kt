@@ -12,18 +12,20 @@ import org.json.JSONObject
 /** Downloads the exact supported-device payload pair from the latest GitHub release. */
 class GithubReleasePayloadSource(private val context: Context) {
     fun resolve(snapshot: DeviceSnapshot): ResolvedTarget {
-        require(SUPPORTED_MODELS.any { it.equals(snapshot.model, ignoreCase = true) }) {
-            "Unsupported model: ${snapshot.model}; expected one of ${SUPPORTED_MODELS.joinToString()}"
-        }
-        require(snapshot.kernelRelease == KERNEL_RELEASE) {
-            "Unsupported kernel: ${snapshot.kernelRelease}; expected $KERNEL_RELEASE"
+        val deviceProfile = PROFILES.singleOrNull { profile ->
+            profile.models.any { it.equals(snapshot.model, ignoreCase = true) }
+        } ?: throw IllegalArgumentException(
+            "Unsupported model: ${snapshot.model}; expected one of ${SUPPORTED_MODELS.joinToString()}",
+        )
+        require(snapshot.kernelRelease == deviceProfile.kernelRelease) {
+            "Unsupported kernel: ${snapshot.kernelRelease}; expected ${deviceProfile.kernelRelease}"
         }
         require(snapshot.abi == "arm64-v8a") {
             "Unsupported ABI: ${snapshot.abi}; this payload is arm64-v8a only"
         }
-        val release = loadLatestRelease()
+        val release = loadLatestRelease(deviceProfile.id)
         val profile = TargetProfile(
-            profileId = PROFILE_ID,
+            profileId = deviceProfile.id,
             manufacturer = snapshot.manufacturer,
             model = snapshot.model,
             device = snapshot.device,
@@ -53,7 +55,8 @@ class GithubReleasePayloadSource(private val context: Context) {
         target: ResolvedTarget,
         onProgress: (String) -> Unit,
     ): VerifiedPayloads {
-        val directory = File(context.filesDir, "payloads/$PROFILE_ID").apply { mkdirs() }
+        val profileId = target.profile.profileId
+        val directory = File(context.filesDir, "payloads/$profileId").apply { mkdirs() }
         val exploit = downloadArtifact(
             target.profile.exploit,
             File(directory, "cve-2026-43499-app.so"),
@@ -62,7 +65,7 @@ class GithubReleasePayloadSource(private val context: Context) {
         )
         val kernelSu = downloadArtifact(
             target.profile.kernelSu.artifact,
-            File(directory, "ksud-iqoo-z9-5g"),
+            File(directory, "ksud-$profileId"),
             context.getString(R.string.artifact_kernelsu),
             onProgress,
         )
@@ -71,7 +74,7 @@ class GithubReleasePayloadSource(private val context: Context) {
         return VerifiedPayloads(target.profile, target.releaseTag, exploit, kernelSu)
     }
 
-    private fun loadLatestRelease(): GithubRelease {
+    private fun loadLatestRelease(profileId: String): GithubRelease {
         val json = JSONObject(downloadBytes(RELEASE_API_URL, MAX_RELEASE_RESPONSE_BYTES).toString(Charsets.UTF_8))
         val tag = json.optString("tag_name").trim()
         require(tag.isNotEmpty()) {
@@ -86,8 +89,8 @@ class GithubReleasePayloadSource(private val context: Context) {
         }
         return GithubRelease(
             tag = tag,
-            exploit = assetList.singleAsset(EXPLOIT_SUFFIX, tag),
-            kernelSu = assetList.singleAsset(KSUD_SUFFIX, tag),
+            exploit = assetList.singleAsset(exploitSuffix(profileId), tag),
+            kernelSu = assetList.singleAsset(ksudSuffix(profileId), tag),
         )
     }
 
@@ -201,16 +204,34 @@ class GithubReleasePayloadSource(private val context: Context) {
         val kernelSu: RemoteArtifact,
     )
 
+    private data class DeviceProfile(
+        val id: String,
+        val models: Set<String>,
+        val kernelRelease: String,
+    )
+
     companion object {
-        const val PROFILE_ID = "iqoo-z9-5g"
-        private val SUPPORTED_MODELS = setOf("I2302", "V2334")
-        const val KERNEL_RELEASE = "5.15.178-android13-8-g0ebe6a5da65d"
+        private val PROFILES = listOf(
+            DeviceProfile(
+                id = "iqoo-z9-5g",
+                models = setOf("I2302", "V2334"),
+                kernelRelease = "5.15.178-android13-8-g0ebe6a5da65d",
+            ),
+            DeviceProfile(
+                id = "pd2361",
+                models = setOf("V2361A"),
+                kernelRelease = "5.15.197-g00fefc828120-dirty",
+            ),
+        )
+        val SUPPORTED_MODELS = PROFILES.flatMap { it.models }.toSet()
+
+        private fun exploitSuffix(profileId: String) = "-$profileId-app.so"
+        private fun ksudSuffix(profileId: String) = "-$profileId-ksud"
+
         private const val RELEASE_API_URL =
             "https://api.github.com/repos/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/latest"
         private const val RELEASE_DOWNLOAD_BASE =
             "https://github.com/Uni-TempRoot/iQOO-Z9_root-GhostLock/releases/download"
-        private const val EXPLOIT_SUFFIX = "-app.so"
-        private const val KSUD_SUFFIX = "-ksud"
         private const val MAX_RELEASE_RESPONSE_BYTES = 128 * 1024
         private const val KMI = "android13-5.15"
         private const val KERNELSU_MANAGER_PACKAGE = "me.weishu.kernelsu"

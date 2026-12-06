@@ -41,11 +41,12 @@ From the project root, set the NDK path for your machine and run:
 
 ```sh
 export ANDROID_NDK_HOME="/path/to/android-sdk/ndk/28.2.13676358"
-make verify
+make verify                            # iqoo-z9-5g (I2302 / V2334) profile
+make TARGET_VARIANT=pd2361 verify      # pd2361 (V2361A, Snapdragon 7 Gen 3) profile
 ```
 
-`make` produces local outputs in `payload/build/`. The prebuilt `ksud` artifact
-under `payload/artifacts/` is consumed as-is because rebuilding it
+`make` produces local outputs in `payload/build/<TARGET_VARIANT>/`. The prebuilt
+`ksud` artifact under `payload/artifacts/` is consumed as-is because rebuilding it
 requires the exact recovered iQOO kernel ABI, module metadata, symbol contract,
 and the KernelSU source tree; those large inputs are deliberately not vendored
 here.
@@ -65,10 +66,11 @@ From the project root, after building the payload:
 ```sh
 adb reboot
 
-# Wait for Android to finish booting, then stage the matching iQOO binaries.
-adb push payload/build/cve-2026-43499-app.so \
+# Wait for Android to finish booting, then stage the matching device binaries.
+# Replace <variant> with iqoo-z9-5g (I2302 / V2334) or pd2361 (V2361A).
+adb push payload/build/<variant>/cve-2026-43499-app.so \
   /data/local/tmp/iqoo-app.so
-adb push payload/build/cve-2026-43499-root \
+adb push payload/build/<variant>/cve-2026-43499-root \
   /data/local/tmp/cve-2026-43499-root
 adb push payload/artifacts/ksud-iqoo-z9-5g \
   /data/local/tmp/ksud-iqoo-z9-5g

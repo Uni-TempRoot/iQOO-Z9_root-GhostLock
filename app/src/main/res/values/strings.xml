@@ -5,7 +5,7 @@
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
     <string name="install_confirm_title">Install KernelSU?</string>
-    <string name="install_confirm_body">The app will verify this iQOO Z9 5G (I2302) or vivo T3 5G (V2334), download the device-specific CVE-2026-43499 payload from GitHub, then load the matching KernelSU daemon.</string>
+    <string name="install_confirm_body">The app will verify this iQOO Z9 5G (I2302), vivo T3 5G (V2334), or China iQOO Z9 (V2361A), download the device-specific CVE-2026-43499 payload from GitHub, then load the matching KernelSU daemon.</string>
     <string name="action_confirm">Confirm</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
