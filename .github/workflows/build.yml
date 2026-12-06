@@ -132,12 +132,9 @@ jobs:
             exit 1
           fi
 
+      # STORE_FILE/STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD come from the
+      # environment set by "Prepare release keystore" (secrets or generated).
       - name: Build
-        env:
-          STORE_FILE: ${{ secrets.STORE_FILE }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ndk=$(grep -oP 'ndkVersion\s*=\s*"\K[^"]+' app/build.gradle.kts)
           if [ "${{ env.RELEASE }}" = "true" ]; then
