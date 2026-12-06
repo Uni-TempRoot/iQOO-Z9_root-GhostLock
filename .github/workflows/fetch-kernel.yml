@@ -1,0 +1,85 @@
+name: Fetch kernel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fetch-kernel.yml'
+  workflow_dispatch:
+
+jobs:
+  extract:
+    name: Extract kernel from PD2361B firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download firmware
+        run: |
+          curl -fL --retry 3 -o fw.zip \
+            "https://sysupdxdl.vivo.com.cn/upgrade/oem/files/20261118220213ffdeb8ab4f3b19c2d2320b739a64af63.zip"
+          ls -la fw.zip
+
+      - name: Unpack
+        run: |
+          mkdir fw && cd fw
+          unzip -o ../fw.zip || unzip -o ../fw.zip -d .
+          find . -maxdepth 3 -type f | head -50
+
+      - name: Extract boot.img (OTA payload or raw dump)
+        run: |
+          cd fw
+          if find . -name 'payload.bin' | grep -q .; then
+            curl -sL -o pdg https://github.com/ssut/payload-dumper-go/releases/latest/download/payload-dumper-go_linux_amd64
+            chmod +x pdg
+            ./pdg -partitions boot "$(find . -name 'payload.bin' | head -1)"
+          fi
+          find . -iname 'boot*.img' -o -iname 'kernel' | head -10
+
+      - name: Carve kernel from boot image
+        run: |
+          cd fw
+          python3 - <<'PY'
+          import struct, os, glob, gzip, io
+
+          candidates = glob.glob('**/boot*.img', recursive=True) + glob.glob('**/boot', recursive=True)
+          path = next((p for p in candidates if os.path.getsize(p) > 1_000_000), None)
+          assert path, f"no boot image found among {candidates}"
+          data = open(path, 'rb').read()
+          print(f"boot image: {path} ({len(data)} bytes)")
+
+          if data[:8] != b'ANDROID!':
+              blob = data
+          else:
+              kernel_sz = struct.unpack('<I', data[8:12])[0]
+              hdr_ver = struct.unpack('<I', data[40:44])[0]
+              if hdr_ver >= 3:
+                  page, off = 4096, 4096
+              else:
+                  page = struct.unpack('<I', data[36:40])[0]
+                  off = page
+              blob = data[off:off + kernel_sz]
+              print(f"header v{hdr_ver}, kernel size {kernel_sz}, page {page}")
+
+          open('kernel.blob', 'wb').write(blob)
+          print("magic:", blob[:8].hex())
+
+          image = blob
+          if blob[:2] == b'\x1f\x8b':
+              image = gzip.decompress(blob)
+              print("kernel was gzip-compressed")
+          elif blob[:4] in (b'\x02!L\x18', b'\x04"M\x18'):
+              os.system("pip install lz4 -q")
+              import lz4.frame
+              image = lz4.frame.decompress(blob)
+              print("kernel was lz4-compressed")
+          open('Image', 'wb').write(image)
+          print(f"Image size: {len(image)} bytes, magic@0x38: {image[0x38:0x3c]}")
+          PY
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd2361b-kernel
+          path: |
+            fw/kernel.blob
+            fw/Image
+          if-no-files-found: error
