@@ -5,7 +5,6 @@
 
 ANDROID_NDK_HOME ?= $(if $(ANDROID_NDK_ROOT),$(ANDROID_NDK_ROOT),$(if $(ANDROID_HOME),$(ANDROID_HOME)/ndk/28.2.13676358,))
 API ?= 35
-STACK_WRITER ?= 2
 
 ifeq ($(strip $(ANDROID_NDK_HOME)),)
 $(error Set ANDROID_NDK_HOME to your Android NDK 28.2.13676358 directory)
@@ -29,6 +28,16 @@ else ifeq ($(TARGET_VARIANT),iqoo-z9-5g)
 TARGET_HEADER := targets/iqoo-z9-5g/target.h
 else
 $(error Unknown TARGET_VARIANT '$(TARGET_VARIANT)'; expected iqoo-z9-5g or pd2361)
+endif
+
+# Stack carrier is per-target: on pd2361 (Snapdragon 7 Gen 3) the sigreturn
+# fpsimd local sits at depth 0x2c0, shallower than the stale waiter at depth
+# 0x308, so only the MCAST writer reaches it; iqoo-z9-5g (Dimensity 7200) is
+# device-verified with the sigreturn writer.
+ifeq ($(TARGET_VARIANT),pd2361)
+STACK_WRITER ?= 1
+else
+STACK_WRITER ?= 2
 endif
 
 SRC_DIR := $(CURDIR)/src

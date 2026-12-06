@@ -410,6 +410,7 @@ int app_trigger_fops_oracle_slot(size_t slot);
 ssize_t configfs_write_once(
     int fd, uintptr_t target, const void *data, size_t len);
 ssize_t configfs_read_once(int fd, uintptr_t target, void *data, size_t len);
+ssize_t configfs_panic_probe_read(int fd, void *data, size_t len);
 int is_direct_ptr(uintptr_t value);
 uint64_t kernel_read64(int fd, uintptr_t target);
 ssize_t kernel_write_data(
