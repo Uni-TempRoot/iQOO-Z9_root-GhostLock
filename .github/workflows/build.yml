@@ -114,7 +114,6 @@ jobs:
       - name: Release preflight
         if: env.RELEASE == 'true'
         env:
-          STORE_FILE: ${{ secrets.STORE_FILE }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$STORE_FILE" ]; then
