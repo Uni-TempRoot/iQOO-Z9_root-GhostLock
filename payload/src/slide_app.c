@@ -1086,6 +1086,9 @@ void slide_pselect_stack_copy(void) {
 #ifndef SLIDE_MCAST_OPTION
 #define SLIDE_MCAST_OPTION MCAST_JOIN_SOURCE_GROUP
 #endif
+#ifndef SLIDE_MCAST_PROTOCOL
+#define SLIDE_MCAST_PROTOCOL 0
+#endif
 static void slide_mcast_stack_copy(void) {
   enum { stamp_size = 0x108 };
   _Static_assert(MCAST_WAITER_OFF + FAKE_WAITER_LAYOUT_SIZE <= stamp_size,
@@ -1127,9 +1130,11 @@ static void slide_mcast_stack_copy(void) {
           slide_oracle_parent, data_addr(ASHMEM_MISC_FOPS),
           fake_w0 + FAKE_WAITER_PI_TREE_ENTRY_OFF, (uintptr_t)0);
 
-  int fd = socket(SLIDE_MCAST_DOMAIN, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  int fd = socket(SLIDE_MCAST_DOMAIN, SOCK_DGRAM | SOCK_CLOEXEC,
+                  SLIDE_MCAST_PROTOCOL);
   if (fd < 0) {
-    pr_error("slide mcast socket errno=%d\n", errno);
+    pr_error("slide mcast socket proto=%d errno=%d\n",
+             SLIDE_MCAST_PROTOCOL, errno);
     return;
   }
 
@@ -1152,10 +1157,11 @@ static void slide_mcast_stack_copy(void) {
   pr_info("slide mcast carrier-return ret=%d errno=%d\n", ret, saved_errno);
   atomic_store(&slide_stack_write_window,
                ret == -1 && saved_errno == EADDRNOTAVAIL && sched_ok > 0);
-  pr_info("slide mcast returned domain=%d level=%d option=%d "
+  pr_info("slide mcast returned domain=%d level=%d option=%d proto=%d "
           "offset=%#x ret=%d errno=%d "
           "calls=%d sched_ok=%d last_sched_ret=%d last_sched_errno=%d\n",
           SLIDE_MCAST_DOMAIN, SLIDE_MCAST_LEVEL, SLIDE_MCAST_OPTION,
+          SLIDE_MCAST_PROTOCOL,
           MCAST_WAITER_OFF, ret, saved_errno,
           atomic_load(&slide_consume_calls), sched_ok,
           atomic_load(&slide_consume_last_sched_ret),
